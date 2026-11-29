@@ -3,8 +3,6 @@ package com.example.pilahin.ui.dashboard
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
-import android.graphics.Color as AndroidColor
-import android.graphics.drawable.GradientDrawable
 import android.location.Location
 import android.net.Uri
 import android.widget.Toast
@@ -163,30 +161,20 @@ fun FullMapScreen(
             update = { map ->
                 map.overlays.clear()
 
-                val bankIcon = GradientDrawable().apply {
-                    shape = GradientDrawable.OVAL
-                    setColor(0xFF2E7D32.toInt())
-                    setStroke(6, AndroidColor.WHITE)
-                    setSize(64, 64)
-                }
+                val bankIcon = bankPinDrawable(map.context, 42f)
                 state.banks.forEach { bank ->
                     map.overlays.add(
                         Marker(map).apply {
                             position = GeoPoint(bank.location.latitude, bank.location.longitude)
                             title = bank.name
                             snippet = bank.address
-                            icon = bankIcon.constantState?.newDrawable()?.mutate() ?: bankIcon
-                            setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
+                            icon = bankIcon
+                            setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
                         }
                     )
                 }
 
-                val userIcon = GradientDrawable().apply {
-                    shape = GradientDrawable.OVAL
-                    setColor(0xFF2F80ED.toInt())
-                    setStroke(8, AndroidColor.WHITE)
-                    setSize(56, 56)
-                }
+                val userIcon = userDotDrawable(map.context, 32f)
                 map.overlays.add(
                     Marker(map).apply {
                         position = GeoPoint(user.latitude, user.longitude)
@@ -348,6 +336,14 @@ private fun BankCard(
                         overflow = TextOverflow.Ellipsis
                     )
                 }
+                // Sumber data (wajib dicantumkan untuk data OpenStreetMap)
+                Text(
+                    if (bank.source == "openstreetmap") "Sumber: © OpenStreetMap contributors"
+                    else "Sumber: tim PILAHIN",
+                    fontSize = 10.sp,
+                    color = GreenPrimary,
+                    maxLines = 1
+                )
             }
             Spacer(Modifier.width(8.dp))
             // Tombol rute: buka petunjuk arah di Google Maps

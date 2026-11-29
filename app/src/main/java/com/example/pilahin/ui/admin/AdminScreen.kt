@@ -128,7 +128,9 @@ private fun callPhone(context: Context, phone: String) {
 @Composable
 fun AdminScreen(
     onLogout: () -> Unit,
-    viewModel: AdminViewModel = viewModel()
+    viewModel: AdminViewModel = viewModel(),
+    // false = tab harga di dalam halaman ini disembunyikan (sudah ada tab Harga di menu bawah)
+    showPriceTab: Boolean = true
 ) {
     val context = LocalContext.current
     val items by viewModel.requests.collectAsState()
@@ -203,10 +205,12 @@ fun AdminScreen(
         }
 
         Spacer(Modifier.height(14.dp))
-        AdminTabSwitch(selected = tab, onSelect = { tab = it }, modifier = Modifier.reveal(1))
-        Spacer(Modifier.height(16.dp))
+        if (showPriceTab) {
+            AdminTabSwitch(selected = tab, onSelect = { tab = it }, modifier = Modifier.reveal(1))
+            Spacer(Modifier.height(16.dp))
+        }
 
-        if (tab == 1) {
+        if (showPriceTab && tab == 1) {
             AdminPriceSection()
             Spacer(Modifier.height(20.dp))
         } else {

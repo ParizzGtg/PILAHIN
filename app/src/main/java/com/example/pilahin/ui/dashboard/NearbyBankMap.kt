@@ -1,7 +1,5 @@
 package com.example.pilahin.ui.dashboard
 
-import android.graphics.Color as AndroidColor
-import android.graphics.drawable.GradientDrawable
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
@@ -68,29 +66,19 @@ fun NearbyBankMap(
         update = { map ->
             map.overlays.clear()
 
-            val bankIcon = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                setColor(0xFF2E7D32.toInt())
-                setStroke(6, AndroidColor.WHITE)
-                setSize(60, 60)
-            }
+            val bankIcon = bankPinDrawable(map.context, 36f)
             banks.forEach { bank ->
                 map.overlays.add(
                     Marker(map).apply {
                         position = GeoPoint(bank.location.latitude, bank.location.longitude)
                         title = bank.name
-                        icon = bankIcon.constantState?.newDrawable()?.mutate() ?: bankIcon
-                        setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
+                        icon = bankIcon
+                        setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
                     }
                 )
             }
 
-            val userIcon = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                setColor(0xFF2F80ED.toInt())
-                setStroke(8, AndroidColor.WHITE)
-                setSize(52, 52)
-            }
+            val userIcon = userDotDrawable(map.context, 28f)
             val userPoint = GeoPoint(user.latitude, user.longitude)
             map.overlays.add(
                 Marker(map).apply {
