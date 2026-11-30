@@ -47,10 +47,8 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.example.pilahin.data.WasteCategory
 import com.example.pilahin.ui.auth.PrimaryButton
-import com.example.pilahin.ui.common.CategoryChip
 import com.example.pilahin.ui.common.Reveal
 import com.example.pilahin.ui.common.ScreenColumn
-import com.example.pilahin.ui.common.color
 import com.example.pilahin.ui.common.reveal
 import com.example.pilahin.ui.theme.ChipBorder
 import com.example.pilahin.ui.theme.GreenDark
@@ -65,11 +63,24 @@ private fun WasteCategory.binName(): String = when (this) {
     WasteCategory.RESIDU -> "ABU-ABU"
 }
 
+/** Warna tong sampah; dipakai sebagai warna utama hasil scan. */
 private fun WasteCategory.binColor(): Color = when (this) {
     WasteCategory.ORGANIK -> Color(0xFF43A047)
     WasteCategory.ANORGANIK -> Color(0xFFFBC02D)
     WasteCategory.B3 -> Color(0xFFE53935)
     WasteCategory.RESIDU -> Color(0xFF78909C)
+}
+
+/** Warna teks/ikon di atas warna tong (kuning butuh teks gelap). */
+private fun WasteCategory.onBin(): Color =
+    if (this == WasteCategory.ANORGANIK) Color(0xFF3A2F00) else Color.White
+
+/** Versi lebih gelap dari warna tong untuk teks di atas latar putih. */
+private fun WasteCategory.binStrong(): Color = when (this) {
+    WasteCategory.ORGANIK -> Color(0xFF2E7D32)
+    WasteCategory.ANORGANIK -> Color(0xFF9A7B00)
+    WasteCategory.B3 -> Color(0xFFC62828)
+    WasteCategory.RESIDU -> Color(0xFF546E7A)
 }
 
 private fun WasteCategory.icon(): ImageVector = when (this) {
@@ -112,7 +123,9 @@ fun ResultScreen(
         return
     }
     val category = item.category
-    val accent = category.color()
+    val accent = category.binColor()      // warna tong
+    val onAccent = category.onBin()       // teks di atas warna tong
+    val strong = category.binStrong()     // teks berwarna di atas putih
     val heroShape = RoundedCornerShape(28.dp)
 
     ScreenColumn(title = "Hasil Klasifikasi", onBack = onBack) {
@@ -143,7 +156,17 @@ fun ResultScreen(
                 )
                 Spacer(Modifier.height(6.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    CategoryChip(category)
+                    // Label kategori dengan warna tong
+                    Text(
+                        text = category.label,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = onAccent,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(accent)
+                            .padding(horizontal = 10.dp, vertical = 4.dp)
+                    )
                     Text(
                         text = "Keyakinan ${(item.confidence * 100).toInt()}%",
                         fontSize = 11.sp,
@@ -183,7 +206,7 @@ fun ResultScreen(
 
         Spacer(Modifier.height(16.dp))
 
-        // ===== KARTU EDUKASI UTAMA =====
+        // ===== KARTU EDUKASI UTAMA (warna = warna tong) =====
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -201,7 +224,7 @@ fun ResultScreen(
                         .background(Color.White),
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(Icons.Rounded.School, null, tint = accent, modifier = Modifier.size(20.dp))
+                    Icon(Icons.Rounded.School, null, tint = strong, modifier = Modifier.size(20.dp))
                 }
                 Spacer(Modifier.width(10.dp))
                 Text(
@@ -209,14 +232,14 @@ fun ResultScreen(
                     fontSize = 12.sp,
                     fontWeight = FontWeight.ExtraBold,
                     letterSpacing = 1.4.sp,
-                    color = Color.White,
+                    color = onAccent,
                     modifier = Modifier.weight(1f)
                 )
                 Text(
                     text = "Wajib dibaca",
                     fontSize = 10.sp,
                     fontWeight = FontWeight.Bold,
-                    color = accent,
+                    color = strong,
                     modifier = Modifier
                         .clip(RoundedCornerShape(50))
                         .background(Color.White)
@@ -242,7 +265,7 @@ fun ResultScreen(
                             .background(accent),
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(category.icon(), null, tint = Color.White, modifier = Modifier.size(36.dp))
+                        Icon(category.icon(), null, tint = onAccent, modifier = Modifier.size(36.dp))
                     }
                     Spacer(Modifier.width(14.dp))
                     Column {
@@ -258,7 +281,7 @@ fun ResultScreen(
                             fontSize = 32.sp,
                             lineHeight = 36.sp,
                             fontWeight = FontWeight.ExtraBold,
-                            color = accent
+                            color = strong
                         )
                     }
                 }
@@ -285,10 +308,10 @@ fun ResultScreen(
                         modifier = Modifier
                             .size(36.dp)
                             .clip(CircleShape)
-                            .background(category.binColor()),
+                            .background(accent),
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(Icons.Rounded.Delete, null, tint = Color.White, modifier = Modifier.size(20.dp))
+                        Icon(Icons.Rounded.Delete, null, tint = onAccent, modifier = Modifier.size(20.dp))
                     }
                     Spacer(Modifier.width(10.dp))
                     Column {
@@ -314,19 +337,19 @@ fun ResultScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(16.dp))
-                    .background(Color.White.copy(alpha = 0.18f))
+                    .background(onAccent.copy(alpha = 0.14f))
                     .padding(12.dp)
             ) {
                 Text(
                     text = "Kenapa masuk ${category.label}?",
                     fontSize = 13.sp,
                     fontWeight = FontWeight.ExtraBold,
-                    color = Color.White
+                    color = onAccent
                 )
                 Text(
                     text = item.reason ?: category.generalReason(),
                     fontSize = 13.sp,
-                    color = Color.White,
+                    color = onAccent,
                     lineHeight = 18.sp
                 )
             }
@@ -366,7 +389,7 @@ fun ResultScreen(
                                 text = "${index + 1}",
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = Color.White
+                                color = onAccent
                             )
                         }
                         Spacer(Modifier.width(12.dp))
@@ -375,10 +398,10 @@ fun ResultScreen(
                 }
 
                 Spacer(Modifier.height(10.dp))
-                Text("Contoh serupa", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = accent)
+                Text("Contoh serupa", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = strong)
                 Text(category.example, fontSize = 13.sp, color = TextDark, lineHeight = 18.sp)
                 Spacer(Modifier.height(8.dp))
-                Text("Tips", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = accent)
+                Text("Tips", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = strong)
                 Text(category.tip, fontSize = 13.sp, color = TextDark, lineHeight = 18.sp)
             }
 

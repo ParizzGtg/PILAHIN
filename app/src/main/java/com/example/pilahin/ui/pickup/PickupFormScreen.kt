@@ -6,7 +6,6 @@ import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -39,6 +38,7 @@ import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -58,7 +58,6 @@ import com.example.pilahin.ui.auth.PrimaryButton
 import com.example.pilahin.ui.common.CardBorderStroke
 import com.example.pilahin.ui.common.ScreenColumn
 import com.example.pilahin.ui.common.reveal
-import com.example.pilahin.ui.dashboard.NearbyBankMap
 import com.example.pilahin.ui.dashboard.rememberLocationRequester
 import com.example.pilahin.ui.theme.BlobGreen
 import com.example.pilahin.ui.theme.ChipBorder
@@ -117,13 +116,17 @@ fun PickupFormScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
+    // gps = posisi GPS terakhir (pusat awal peta); location = titik pin yang dipilih
+    var gps by remember { mutableStateOf<LatLng?>(null) }
     var location by remember { mutableStateOf<LatLng?>(null) }
+    var recenterKey by remember { mutableIntStateOf(0) }
     var address by remember { mutableStateOf("") }
     var addressEdited by remember { mutableStateOf(false) }
     var loadingLocation by remember { mutableStateOf(true) }
     var detail by remember { mutableStateOf("") }
     var note by remember { mutableStateOf("") }
-    var types by remember { mutableStateOf(setOf<WasteCategory>()) }
+    var anorganik by remember { mutableStateOf(false) }
+    var jelantah by remember { mutableStateOf(false) }
     var showErrors by remember { mutableStateOf(false) }
 
     val todayUtc = remember { todayUtcMillis() }
@@ -139,15 +142,22 @@ fun PickupFormScreen(
     )
     val selectedLocal = datePickerState.selectedDateMillis?.let { utcToLocalMidnight(it) }
 
+    fun geocodeInto(lat: Double, lon: Double) {
+        scope.launch {
+            val text = withContext(Dispatchers.IO) { reverseGeocode(context, lat, lon) }
+            if (!addressEdited) address = text
+            loadingLocation = false
+        }
+    }
+
     // GPS: izin, aktifkan lokasi, ambil posisi, lalu ubah jadi alamat
     val requestLocation = rememberLocationRequester(
         onLocation = { lat, lon ->
-            location = LatLng(lat, lon)
-            scope.launch {
-                val text = withContext(Dispatchers.IO) { reverseGeocode(context, lat, lon) }
-                if (!addressEdited) address = text
-                loadingLocation = false
-            }
+            val p = LatLng(lat, lon)
+            gps = p
+            location = p
+            recenterKey++
+            geocodeInto(lat, lon)
         },
         onNeedsAction = { loadingLocation = false }
     )
@@ -163,7 +173,13 @@ fun PickupFormScreen(
         showErrors = true
         val loc = location
         val day = selectedLocal
-        if (loc == null || address.isBlank() || day == null || types.isEmpty()) return
+        if (loc == null || address.isBlank() || day == null || (!anorganik && !jelantah)) return
+
+        // Server belum punya jenis "jelantah": dikirim sebagai ANORGANIK + penanda di catatan
+        val finalNote = listOfNotNull(
+            if (jelantah) "[Minyak jelantah]" else null,
+            note.trim().takeIf { it.isNotEmpty() }
+        ).joinToString(" ")
 
         viewModel.create(
             address = address.trim(),
@@ -172,45 +188,36 @@ fun PickupFormScreen(
             longitude = loc.longitude,
             dayMillis = day,
             slot = "",
-            types = types.toList(),
-            note = note.trim()
+            types = listOf(WasteCategory.ANORGANIK),
+            note = finalNote
         )
         Toast.makeText(context, "Request jemput terkirim", Toast.LENGTH_SHORT).show()
         onSubmitted()
     }
 
     ScreenColumn(title = "Request Jemput", onBack = onBack) {
-        // Peta titik jemput
+        // Peta titik jemput (bisa digeser dan diperbesar)
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(170.dp)
+                .height(260.dp)
                 .reveal(0)
                 .clip(RoundedCornerShape(20.dp))
                 .background(BlobGreen)
         ) {
-            val loc = location
-            if (loc != null) {
-                NearbyBankMap(user = loc, banks = emptyList(), modifier = Modifier.fillMaxSize())
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null
-                        ) {}
-                )
-                Text(
-                    text = "Titik jemput",
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = TextDark,
-                    modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .padding(10.dp)
-                        .clip(RoundedCornerShape(50))
-                        .background(Color.White)
-                        .padding(horizontal = 10.dp, vertical = 6.dp)
+            val start = gps
+            if (start != null) {
+                PickupMapPicker(
+                    initial = start,
+                    recenterKey = recenterKey,
+                    onCenterChanged = { lat, lon ->
+                        location = LatLng(lat, lon)
+                        addressEdited = false
+                        loadingLocation = true
+                        geocodeInto(lat, lon)
+                    },
+                    onMyLocation = { refreshFromGps() },
+                    modifier = Modifier.fillMaxSize()
                 )
             } else {
                 Column(
@@ -251,7 +258,7 @@ fun PickupFormScreen(
 
         Spacer(Modifier.height(14.dp))
 
-        // Alamat (otomatis dari GPS, bisa diedit)
+        // Alamat (otomatis mengikuti pin, bisa diedit)
         Column(modifier = Modifier.reveal(1)) {
             SectionLabel("Alamat jemput")
             FormField(
@@ -333,23 +340,17 @@ fun PickupFormScreen(
 
         Spacer(Modifier.height(14.dp))
 
-        // Jenis sampah
+        // Jenis sampah: hanya Anorganik dan Minyak Jelantah
         Column(modifier = Modifier.reveal(3)) {
             SectionLabel("Jenis sampah yang dijemput")
             Row(
                 modifier = Modifier.horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                WasteCategory.entries.forEach { category ->
-                    SelectChip(
-                        label = category.label,
-                        selected = category in types
-                    ) {
-                        types = if (category in types) types - category else types + category
-                    }
-                }
+                SelectChip(label = "Anorganik", selected = anorganik) { anorganik = !anorganik }
+                SelectChip(label = "Minyak Jelantah", selected = jelantah) { jelantah = !jelantah }
             }
-            if (showErrors && types.isEmpty()) {
+            if (showErrors && !anorganik && !jelantah) {
                 Text(
                     text = "Pilih minimal satu jenis sampah.",
                     fontSize = 12.sp,

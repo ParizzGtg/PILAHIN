@@ -7,10 +7,14 @@ import androidx.lifecycle.viewModelScope
 import com.example.pilahin.data.ApiClassifierRepository
 import com.example.pilahin.data.ApiException
 import com.example.pilahin.data.ClassifierRepository
+import com.example.pilahin.data.Detection
 import com.example.pilahin.data.DetectionFrame
 import com.example.pilahin.data.DetectionRepository
 import com.example.pilahin.data.HistoryRepository
 import com.example.pilahin.data.ScanResult
+import com.example.pilahin.data.autoTarget
+import com.example.pilahin.data.cropToDetection
+import com.example.pilahin.data.matchPinned
 import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -43,9 +47,17 @@ class ScanViewModel(private val app: Application) : AndroidViewModel(app) {
     private val _frame = MutableStateFlow<DetectionFrame?>(null)
     val frame: StateFlow<DetectionFrame?> = _frame.asStateFlow()
 
+    /** Objek yang sedang dianalisis (otomatis, atau dipilih pengguna lewat ketukan). */
+    private val _target = MutableStateFlow<Detection?>(null)
+    val target: StateFlow<Detection?> = _target.asStateFlow()
+
+    /** Objek yang diketuk pengguna; dilacak antar frame sampai hilang dari kamera. */
+    @Volatile private var pinned: Detection? = null
+
     @Volatile private var detecting = false
     @Volatile private var failures = 0
     @Volatile private var lastSent = 0L
+    @Volatile private var lastGood = 0L
 
     init {
         viewModelScope.launch {
@@ -56,16 +68,21 @@ class ScanViewModel(private val app: Application) : AndroidViewModel(app) {
 
     /* ---------- Deteksi langsung ---------- */
 
-    /** Dipanggil saat layar scan dibuka: coba lagi walau sebelumnya gagal. */
+    /** Dipanggil saat layar scan dibuka. */
     fun resetDetection() {
         failures = 0
+        lastGood = 0L
+        pinned = null
         _frame.value = null
+        _target.value = null
     }
 
-    /** Murah dicek dari thread kamera supaya frame tidak diproses sia-sia. */
-    fun wantsFrame(): Boolean =
-        !detecting && failures < MAX_FAILURES && !_state.value.processing &&
-                System.currentTimeMillis() - lastSent >= FRAME_INTERVAL_MS
+    /** Murah dicek dari thread kamera. Jeda melebar kalau server sering gagal, tapi tidak pernah berhenti. */
+    fun wantsFrame(): Boolean {
+        val interval = FRAME_INTERVAL_MS + minOf(failures, 5) * 700L
+        return !detecting && !_state.value.processing &&
+                System.currentTimeMillis() - lastSent >= interval
+    }
 
     fun onFrame(jpeg: ByteArray, width: Int, height: Int) {
         if (!wantsFrame()) return
@@ -73,30 +90,68 @@ class ScanViewModel(private val app: Application) : AndroidViewModel(app) {
         lastSent = System.currentTimeMillis()
         viewModelScope.launch {
             val result = detector.detect(jpeg, width, height)
-            result.onSuccess {
+            val now = System.currentTimeMillis()
+            result.onSuccess { items ->
                 failures = 0
-                _frame.value = DetectionFrame(it, width, height)
+                if (items.isNotEmpty()) {
+                    lastGood = now
+                    _frame.value = DetectionFrame(items, width, height)
+                    _target.value = resolveTarget(items)
+                } else if (now - lastGood > HOLD_MS) {
+                    clearBoxes()
+                }
             }.onFailure {
                 failures++
-                _frame.value = null
+                // Kotak lama tetap tampil sebentar supaya tidak berkedip
+                if (now - lastGood > HOLD_MS) clearBoxes()
             }
             detecting = false
         }
     }
 
+    private fun clearBoxes() {
+        pinned = null
+        _frame.value = null
+        _target.value = null
+    }
+
+    private fun resolveTarget(items: List<Detection>): Detection? {
+        val p = pinned
+        if (p != null) {
+            val match = matchPinned(items, p)
+            if (match != null) {
+                pinned = match
+                return match
+            }
+            pinned = null // objek pilihan sudah hilang dari kamera
+        }
+        return autoTarget(items)
+    }
+
+    /** Pengguna mengetuk sebuah kotak: jadikan target. */
+    fun selectTarget(d: Detection) {
+        pinned = d
+        _target.value = d
+    }
+
+    /** Dipanggil saat tombol foto ditekan, supaya target tidak berubah selama pemotretan. */
+    fun currentTarget(): Detection? = _target.value
+
     /* ---------- Klasifikasi saat foto diambil ---------- */
 
-    fun classify(file: File, onDone: () -> Unit) {
+    /** Kalau [target] ada, foto dipotong mengikuti kotaknya sebelum dikirim ke server. */
+    fun classify(file: File, target: Detection?, onDone: () -> Unit) {
         viewModelScope.launch {
-            _frame.value = null
+            clearBoxes()
             _state.update { it.copy(processing = true) }
-            runClassify(file, onDone)
+            val toSend = if (target != null) cropToDetection(app, file, target) else file
+            runClassify(toSend, onDone)
         }
     }
 
     fun classifyUri(uri: Uri, onDone: () -> Unit) {
         viewModelScope.launch {
-            _frame.value = null
+            clearBoxes()
             _state.update { it.copy(processing = true) }
             try {
                 val file = withContext(Dispatchers.IO) {
@@ -154,6 +209,6 @@ class ScanViewModel(private val app: Application) : AndroidViewModel(app) {
 
     private companion object {
         const val FRAME_INTERVAL_MS = 900L
-        const val MAX_FAILURES = 3
+        const val HOLD_MS = 2500L
     }
 }

@@ -112,6 +112,7 @@ fun ScanScreen(
 ) {
     val state by viewModel.state.collectAsState()
     val frame by viewModel.frame.collectAsState()
+    val target by viewModel.target.collectAsState()
     val context = LocalContext.current
     val lifecycleOwner = remember(context) { context.findActivity() as? LifecycleOwner }
 
@@ -227,13 +228,15 @@ fun ScanScreen(
 
     fun capture() {
         if (state.processing || camera == null) return
+        // Kunci objek yang sedang ditandai saat tombol ditekan
+        val chosen = viewModel.currentTarget()
         val file = File(context.cacheDir, "scan_${System.currentTimeMillis()}.jpg")
         imageCapture.takePicture(
             ImageCapture.OutputFileOptions.Builder(file).build(),
             ContextCompat.getMainExecutor(context),
             object : ImageCapture.OnImageSavedCallback {
                 override fun onImageSaved(output: ImageCapture.OutputFileResults) {
-                    viewModel.classify(file, onResult)
+                    viewModel.classify(file, chosen, onResult)
                 }
 
                 override fun onError(exception: ImageCaptureException) {
@@ -295,19 +298,32 @@ fun ScanScreen(
                 if (hasPermission) {
                     AndroidView(factory = { previewView }, modifier = Modifier.fillMaxSize())
                     ScanFrame(Modifier.fillMaxSize().padding(36.dp))
-                    DetectionOverlay(frame = frame, modifier = Modifier.fillMaxSize())
+                    DetectionOverlay(
+                        frame = frame,
+                        target = target,
+                        onSelect = { viewModel.selectTarget(it) },
+                        modifier = Modifier.fillMaxSize()
+                    )
+
+                    val t = target
+                    val statusText = when {
+                        t != null && detectedCount > 1 ->
+                            "Menganalisis: ${t.label} • ketuk kotak lain untuk mengganti"
+                        t != null -> "Menganalisis: ${t.label} — siap jepret"
+                        else -> "Arahkan kamera ke sampah"
+                    }
                     Text(
-                        text = if (detectedCount > 0) "Terdeteksi $detectedCount objek — siap jepret"
-                        else "Arahkan kamera ke sampah",
+                        text = statusText,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Medium,
-                        color = if (detectedCount > 0) Color.White else TextDark,
+                        textAlign = TextAlign.Center,
+                        color = if (t != null) Color.White else TextDark,
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
-                            .padding(bottom = 14.dp)
+                            .padding(start = 16.dp, end = 16.dp, bottom = 14.dp)
                             .clip(RoundedCornerShape(50))
                             .background(
-                                if (detectedCount > 0) GreenDark.copy(alpha = 0.92f)
+                                if (t != null) GreenDark.copy(alpha = 0.92f)
                                 else Color.White.copy(alpha = 0.92f)
                             )
                             .padding(horizontal = 14.dp, vertical = 7.dp)

@@ -148,6 +148,11 @@ fun DashboardScreen(
             modifier = Modifier.authEntrance(started, 240)
         )
 
+        // BARU: panduan warna tong sampah
+        Spacer(Modifier.height(12.dp))
+
+        BinGuideCard(modifier = Modifier.authEntrance(started, 280))
+
         Spacer(Modifier.height(20.dp))
 
         Row(
