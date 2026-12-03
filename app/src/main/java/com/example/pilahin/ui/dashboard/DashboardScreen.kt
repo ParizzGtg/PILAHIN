@@ -595,15 +595,7 @@ private fun MapCard(
                 }
             }
 
-            // Peta di dashboard hanya pratinjau; ketuk untuk membuka peta layar penuh.
-            if (state.locationStatus == LocationStatus.READY) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .clickable(onClick = onOpenMap)
-                )
-            }
-
+            // Peta bisa digeser dan diperbesar di sini. Layar penuh dibuka lewat tombol di bawah.
             Row(
                 modifier = Modifier
                     .align(Alignment.TopStart)
@@ -635,6 +627,7 @@ private fun MapCard(
                         .padding(10.dp)
                         .clip(RoundedCornerShape(50))
                         .background(Color.White)
+                        .clickable(onClick = onOpenMap)
                         .padding(start = 10.dp, end = 4.dp, top = 5.dp, bottom = 5.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {

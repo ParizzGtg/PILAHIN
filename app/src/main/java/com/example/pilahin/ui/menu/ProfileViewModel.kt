@@ -30,7 +30,8 @@ data class UserProfile(
     val name: String,
     val username: String,
     val email: String,
-    val photoPath: String?
+    val photoPath: String?,
+    val phone: String = ""
 )
 
 class ProfileViewModel(private val app: Application) : AndroidViewModel(app) {
@@ -41,7 +42,9 @@ class ProfileViewModel(private val app: Application) : AndroidViewModel(app) {
     private val _profile = MutableStateFlow(read())
     val profile: StateFlow<UserProfile> = _profile.asStateFlow()
 
-    private fun read() = UserProfile(session.name, session.username, session.email, session.photoPath)
+    private fun read() = UserProfile(
+        session.name, session.username, session.email, session.photoPath, session.phone
+    )
 
     /** Salin foto pilihan ke penyimpanan sementara agar akses tidak hilang. */
     fun stagePhoto(uri: Uri, onReady: (String) -> Unit) {
@@ -59,10 +62,12 @@ class ProfileViewModel(private val app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** phone = null berarti nomor HP tidak diubah. */
     fun save(
         name: String,
         username: String,
         email: String,
+        phone: String? = null,
         newPassword: String?,
         stagedPhoto: String?,
         onDone: () -> Unit,
@@ -70,7 +75,7 @@ class ProfileViewModel(private val app: Application) : AndroidViewModel(app) {
     ) {
         viewModelScope.launch {
             if (session.token != null) {
-                saveToServer(name, username, email, newPassword, stagedPhoto, onDone, onError)
+                saveToServer(name, username, email, phone, newPassword, stagedPhoto, onDone, onError)
                 return@launch
             }
 
@@ -87,6 +92,7 @@ class ProfileViewModel(private val app: Application) : AndroidViewModel(app) {
                 }
             }
             session.updateProfile(name.trim(), username.trim(), email.trim(), photo)
+            if (phone != null) session.savePhone(phone)
             if (!newPassword.isNullOrEmpty()) session.setPasswordHash(sha256(newPassword))
             _profile.value = read()
             onDone()
@@ -97,13 +103,14 @@ class ProfileViewModel(private val app: Application) : AndroidViewModel(app) {
         name: String,
         username: String,
         email: String,
+        phone: String?,
         newPassword: String?,
         stagedPhoto: String?,
         onDone: () -> Unit,
         onError: (message: String) -> Unit
     ) {
-        // 1. Nama, username, email, password
-        val result = account.updateProfile(name.trim(), username.trim(), email.trim(), newPassword)
+        // 1. Nama, username, email, nomor HP, password
+        val result = account.updateProfile(name.trim(), username.trim(), email.trim(), newPassword, phone)
         if (result.isFailure) {
             onError(result.exceptionOrNull()?.message ?: "Gagal menyimpan profil")
             return

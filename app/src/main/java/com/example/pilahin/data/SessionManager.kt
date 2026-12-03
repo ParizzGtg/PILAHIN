@@ -68,6 +68,11 @@ class SessionManager(context: Context) {
             .apply()
     }
 
+    /** Simpan nomor HP saja (dipakai akun simulasi tanpa server). */
+    fun savePhone(phone: String) {
+        prefs.edit().putString("phone", phone).apply()
+    }
+
     fun login(name: String, username: String, email: String = "") {
         markOnboardingSeen()
         prefs.edit()

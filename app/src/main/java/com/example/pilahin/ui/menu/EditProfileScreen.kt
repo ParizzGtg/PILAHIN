@@ -27,6 +27,7 @@ import androidx.compose.material.icons.rounded.DeleteForever
 import androidx.compose.material.icons.rounded.Email
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.Phone
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -81,6 +82,7 @@ fun EditProfileScreen(
     var name by remember { mutableStateOf(profile.name) }
     var username by remember { mutableStateOf(profile.username) }
     var email by remember { mutableStateOf(profile.email) }
+    var phone by remember { mutableStateOf(profile.phone) }
     var newPassword by remember { mutableStateOf("") }
     var confirmPassword by remember { mutableStateOf("") }
     var stagedPhoto by remember { mutableStateOf<String?>(null) }
@@ -107,6 +109,11 @@ fun EditProfileScreen(
         !Patterns.EMAIL_ADDRESS.matcher(email).matches() -> "Format email tidak valid"
         else -> null
     }
+    val phoneError = when {
+        !showErrors || phone.isEmpty() -> null
+        phone.length !in 9..15 -> "No HP harus 9-15 angka"
+        else -> null
+    }
     val passwordError = when {
         !showErrors || newPassword.isEmpty() -> null
         newPassword.length < 6 -> "Minimal 6 karakter"
@@ -123,6 +130,7 @@ fun EditProfileScreen(
         val valid = name.isNotBlank() &&
                 username.length >= 4 &&
                 Patterns.EMAIL_ADDRESS.matcher(email).matches() &&
+                (phone.isEmpty() || phone.length in 9..15) &&
                 (newPassword.isEmpty() || newPassword.length >= 6) &&
                 confirmPassword == newPassword
         if (!valid || saving) return
@@ -132,6 +140,7 @@ fun EditProfileScreen(
             name = name,
             username = username,
             email = email,
+            phone = phone.ifEmpty { null },
             newPassword = newPassword.ifEmpty { null },
             stagedPhoto = stagedPhoto,
             onDone = {
@@ -231,9 +240,19 @@ fun EditProfileScreen(
             error = emailError,
             modifier = Modifier.reveal(3)
         )
+        Spacer(Modifier.height(8.dp))
+        AuthTextField(
+            value = phone,
+            onValueChange = { input -> phone = input.filter { it.isDigit() } },
+            label = "No HP",
+            icon = Icons.Rounded.Phone,
+            keyboardType = KeyboardType.Phone,
+            error = phoneError,
+            modifier = Modifier.reveal(4)
+        )
 
         Spacer(Modifier.height(10.dp))
-        Column(modifier = Modifier.reveal(4)) {
+        Column(modifier = Modifier.reveal(5)) {
             Text("Ganti password", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = TextDark)
             Text(
                 text = "Kosongkan jika tidak ingin mengganti password.",
@@ -249,7 +268,7 @@ fun EditProfileScreen(
             icon = Icons.Rounded.Lock,
             isPassword = true,
             error = passwordError,
-            modifier = Modifier.reveal(5)
+            modifier = Modifier.reveal(6)
         )
         Spacer(Modifier.height(8.dp))
         AuthTextField(
@@ -261,11 +280,11 @@ fun EditProfileScreen(
             imeAction = ImeAction.Done,
             error = confirmError,
             onDone = { submit() },
-            modifier = Modifier.reveal(6)
+            modifier = Modifier.reveal(7)
         )
 
         Spacer(Modifier.height(12.dp))
-        Box(modifier = Modifier.reveal(7)) {
+        Box(modifier = Modifier.reveal(8)) {
             PrimaryButton(
                 text = if (saving) "Menyimpan..." else "Simpan Perubahan",
                 onClick = { submit() }
@@ -277,7 +296,7 @@ fun EditProfileScreen(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .reveal(8)
+                .reveal(9)
                 .clip(RoundedCornerShape(20.dp))
                 .background(Color.White)
                 .border(1.dp, Danger.copy(alpha = 0.35f), RoundedCornerShape(20.dp))

@@ -11,6 +11,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -61,16 +62,18 @@ import com.example.pilahin.ui.common.CardBorderStroke
 import com.example.pilahin.ui.theme.BlobGreen
 import com.example.pilahin.ui.theme.GreenDark
 import com.example.pilahin.ui.theme.GreenPrimary
-import com.example.pilahin.ui.theme.Lime
 import com.example.pilahin.ui.theme.TextDark
 import com.example.pilahin.ui.theme.TextMuted
 import java.io.File
 import org.osmdroid.config.Configuration
+import org.osmdroid.events.MapEventsReceiver
 import org.osmdroid.tileprovider.tilesource.TileSourceFactory
 import org.osmdroid.util.GeoPoint
 import org.osmdroid.views.CustomZoomButtonsController
 import org.osmdroid.views.MapView
+import org.osmdroid.views.overlay.MapEventsOverlay
 import org.osmdroid.views.overlay.Marker
+import org.osmdroid.views.overlay.infowindow.InfoWindow
 
 private fun distanceMeters(a: LatLng, b: LatLng): Float {
     val result = FloatArray(1)
@@ -111,7 +114,7 @@ fun FullMapScreen(
     val mapView = remember {
         Configuration.getInstance().apply {
             // Sama dengan yang dipakai di NearbyBankMap.kt
-            userAgentValue = "PILAHIN-StudentApp/1.0 (kontak: emailkamu@gmail.com)"
+            userAgentValue = "PILAHIN-StudentApp/1.0 (kontak: septioparis@gmail.com)"
             osmdroidBasePath = File(context.cacheDir, "osmdroid")
             osmdroidTileCache = File(osmdroidBasePath, "tiles")
         }
@@ -121,7 +124,7 @@ fun FullMapScreen(
             zoomController.setVisibility(CustomZoomButtonsController.Visibility.NEVER)
             minZoomLevel = 4.0
             maxZoomLevel = 20.0
-            controller.setZoom(16.5)
+            controller.setZoom(16.0)
             controller.setCenter(GeoPoint(user.latitude, user.longitude))
         }
     }
@@ -161,7 +164,20 @@ fun FullMapScreen(
             update = { map ->
                 map.overlays.clear()
 
-                val bankIcon = bankPinDrawable(map.context, 42f)
+                // Ketuk di mana saja pada peta: tutup keterangan yang sedang terbuka.
+                // Ditaruh paling bawah, jadi ketukan pada pin tetap ditangani pin lebih dulu.
+                map.overlays.add(
+                    MapEventsOverlay(object : MapEventsReceiver {
+                        override fun singleTapConfirmedHelper(p: GeoPoint?): Boolean {
+                            InfoWindow.closeAllInfoWindowsOn(map)
+                            return false
+                        }
+
+                        override fun longPressHelper(p: GeoPoint?): Boolean = false
+                    })
+                )
+
+                val bankIcon = pilahinPinDrawable(map.context, 36f)
                 state.banks.forEach { bank ->
                     map.overlays.add(
                         Marker(map).apply {
@@ -174,7 +190,7 @@ fun FullMapScreen(
                     )
                 }
 
-                val userIcon = userDotDrawable(map.context, 32f)
+                val userIcon = googleUserDotDrawable(map.context, 32f)
                 map.overlays.add(
                     Marker(map).apply {
                         position = GeoPoint(user.latitude, user.longitude)
@@ -218,7 +234,7 @@ fun FullMapScreen(
             modifier = Modifier
                 .align(Alignment.CenterEnd)
                 .padding(end = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             MapFab(Icons.Rounded.Add, "Perbesar", { mapView.controller.zoomIn() })
             MapFab(Icons.Rounded.Remove, "Perkecil", { mapView.controller.zoomOut() })
@@ -232,7 +248,7 @@ fun FullMapScreen(
                     .align(Alignment.BottomCenter)
                     .navigationBarsPadding()
                     .padding(bottom = 16.dp),
-                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp),
+                contentPadding = PaddingValues(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 items(sortedBanks, key = { it.first.id }) { (bank, distance) ->
@@ -268,7 +284,7 @@ private fun MapFab(
 ) {
     Surface(
         modifier = modifier
-            .size(46.dp)
+            .size(40.dp)
             .clip(CircleShape)
             .clickable(onClick = onClick),
         shape = CircleShape,
@@ -280,7 +296,7 @@ private fun MapFab(
                 imageVector = icon,
                 contentDescription = description,
                 tint = GreenDark,
-                modifier = Modifier.size(24.dp)
+                modifier = Modifier.size(22.dp)
             )
         }
     }

@@ -61,11 +61,13 @@ class AccountRepository(context: Context) {
         return Result.success(user)
     }
 
+    /** phone = null berarti nomor HP tidak diubah. */
     suspend fun updateProfile(
         fullName: String,
         username: String,
         email: String,
-        newPassword: String?
+        newPassword: String?,
+        phone: String? = null
     ): Result<ApiUser> {
         val token = session.token ?: return notLoggedIn()
         val body = JSONObject()
@@ -73,12 +75,26 @@ class AccountRepository(context: Context) {
             .put("username", username)
             .put("email", email)
         if (!newPassword.isNullOrEmpty()) body.put("new_password", newPassword)
+        if (phone != null) body.put("phone", phone)
 
         val res = ApiClient.request("PUT", "/api/me", body, token)
         if (!res.isSuccess) return fail(res)
 
         val user = parseUser(res.body.getJSONObject("user"))
         session.saveUser(user)
+        return Result.success(user)
+    }
+
+    /**
+     * Simpan nomor HP ke akun (dipakai pop up "Isi nomor HP" saat request jemput).
+     * Gagal kalau server tidak mengembalikan nomor yang tersimpan.
+     */
+    suspend fun updatePhone(phone: String): Result<ApiUser> {
+        val result = updateProfile(session.name, session.username, session.email, null, phone)
+        val user = result.getOrElse { return Result.failure(it) }
+        if (user.phone.isBlank()) {
+            return Result.failure(ApiException("Nomor belum tersimpan di server. Coba lagi nanti.", 500))
+        }
         return Result.success(user)
     }
 
