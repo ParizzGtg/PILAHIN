@@ -1,5 +1,6 @@
 package com.example.pilahin.ui.dashboard
 
+import android.view.MotionEvent
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
@@ -13,11 +14,14 @@ import com.example.pilahin.data.BankSampah
 import com.example.pilahin.data.LatLng
 import java.io.File
 import org.osmdroid.config.Configuration
+import org.osmdroid.events.MapEventsReceiver
 import org.osmdroid.tileprovider.tilesource.TileSourceFactory
 import org.osmdroid.util.GeoPoint
 import org.osmdroid.views.CustomZoomButtonsController
 import org.osmdroid.views.MapView
+import org.osmdroid.views.overlay.MapEventsOverlay
 import org.osmdroid.views.overlay.Marker
+import org.osmdroid.views.overlay.infowindow.InfoWindow
 
 @Composable
 fun NearbyBankMap(
@@ -27,6 +31,9 @@ fun NearbyBankMap(
 ) {
     val context = LocalContext.current
 
+    // Dipakai agar peta hanya dipusatkan sekali (geseran pengguna tidak dibatalkan)
+    val lastCentered = remember { arrayOfNulls<LatLng>(1) }
+
     val mapView = remember {
         Configuration.getInstance().apply {
             userAgentValue = "PILAHIN-StudentApp/1.0 (kontak: septioparis@gmail.com)"
@@ -35,9 +42,21 @@ fun NearbyBankMap(
         }
         MapView(context).apply {
             setTileSource(TileSourceFactory.MAPNIK)
-            setMultiTouchControls(false)
+            setMultiTouchControls(true)   // geser ke segala arah dan cubit untuk zoom
             zoomController.setVisibility(CustomZoomButtonsController.Visibility.NEVER)
+            minZoomLevel = 4.0
+            maxZoomLevel = 20.0
             controller.setZoom(16.0)
+            // Supaya menggeser peta tidak menggulung halaman Beranda
+            setOnTouchListener { v, e ->
+                when (e.actionMasked) {
+                    MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE ->
+                        v.parent?.requestDisallowInterceptTouchEvent(true)
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL ->
+                        v.parent?.requestDisallowInterceptTouchEvent(false)
+                }
+                false
+            }
         }
     }
 
@@ -66,7 +85,19 @@ fun NearbyBankMap(
         update = { map ->
             map.overlays.clear()
 
-            val bankIcon = bankPinDrawable(map.context, 36f)
+            // Ketuk area kosong: tutup keterangan yang sedang terbuka
+            map.overlays.add(
+                MapEventsOverlay(object : MapEventsReceiver {
+                    override fun singleTapConfirmedHelper(p: GeoPoint?): Boolean {
+                        InfoWindow.closeAllInfoWindowsOn(map)
+                        return false
+                    }
+
+                    override fun longPressHelper(p: GeoPoint?): Boolean = false
+                })
+            )
+
+            val bankIcon = pilahinPinDrawable(map.context, 30f)
             banks.forEach { bank ->
                 map.overlays.add(
                     Marker(map).apply {
@@ -78,7 +109,7 @@ fun NearbyBankMap(
                 )
             }
 
-            val userIcon = userDotDrawable(map.context, 28f)
+            val userIcon = googleUserDotDrawable(map.context, 28f)
             val userPoint = GeoPoint(user.latitude, user.longitude)
             map.overlays.add(
                 Marker(map).apply {
@@ -89,7 +120,11 @@ fun NearbyBankMap(
                 }
             )
 
-            map.controller.setCenter(userPoint)
+            // Pusatkan hanya saat pertama kali atau saat lokasi pengguna berubah
+            if (lastCentered[0] != user) {
+                map.controller.setCenter(userPoint)
+                lastCentered[0] = user
+            }
             map.invalidate()
         }
     )

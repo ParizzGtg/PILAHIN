@@ -52,8 +52,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.pilahin.data.AccountRepository
 import com.example.pilahin.data.LatLng
+import com.example.pilahin.data.SessionManager
 import com.example.pilahin.data.WasteCategory
+import com.example.pilahin.ui.auth.PhoneDialog
 import com.example.pilahin.ui.auth.PrimaryButton
 import com.example.pilahin.ui.common.CardBorderStroke
 import com.example.pilahin.ui.common.ScreenColumn
@@ -115,6 +118,8 @@ fun PickupFormScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val session = remember { SessionManager(context) }
+    val account = remember { AccountRepository(context) }
 
     // gps = posisi GPS terakhir (pusat awal peta); location = titik pin yang dipilih
     var gps by remember { mutableStateOf<LatLng?>(null) }
@@ -128,6 +133,11 @@ fun PickupFormScreen(
     var anorganik by remember { mutableStateOf(false) }
     var jelantah by remember { mutableStateOf(false) }
     var showErrors by remember { mutableStateOf(false) }
+
+    // Nomor HP: ditanya sekali kalau akun belum punya
+    var showPhone by remember { mutableStateOf(false) }
+    var phoneSaving by remember { mutableStateOf(false) }
+    var phoneError by remember { mutableStateOf<String?>(null) }
 
     val todayUtc = remember { todayUtcMillis() }
     val datePickerState = rememberDatePickerState(
@@ -169,12 +179,7 @@ fun PickupFormScreen(
         requestLocation()
     }
 
-    fun submit() {
-        showErrors = true
-        val loc = location
-        val day = selectedLocal
-        if (loc == null || address.isBlank() || day == null || (!anorganik && !jelantah)) return
-
+    fun send(loc: LatLng, day: Long) {
         // Server belum punya jenis "jelantah": dikirim sebagai ANORGANIK + penanda di catatan
         val finalNote = listOfNotNull(
             if (jelantah) "[Minyak jelantah]" else null,
@@ -193,6 +198,21 @@ fun PickupFormScreen(
         )
         Toast.makeText(context, "Request jemput terkirim", Toast.LENGTH_SHORT).show()
         onSubmitted()
+    }
+
+    fun submit() {
+        showErrors = true
+        val loc = location
+        val day = selectedLocal
+        if (loc == null || address.isBlank() || day == null || (!anorganik && !jelantah)) return
+
+        // Petugas perlu nomor HP: minta sekali kalau masih kosong
+        if (session.phone.isBlank()) {
+            phoneError = null
+            showPhone = true
+            return
+        }
+        send(loc, day)
     }
 
     ScreenColumn(title = "Request Jemput", onBack = onBack) {
@@ -377,6 +397,28 @@ fun PickupFormScreen(
             PrimaryButton(text = "Kirim Request", onClick = { submit() })
         }
         Spacer(Modifier.imePadding().height(24.dp))
+    }
+
+    if (showPhone) {
+        PhoneDialog(
+            loading = phoneSaving,
+            serverError = phoneError,
+            onSubmit = { phone ->
+                phoneSaving = true
+                phoneError = null
+                scope.launch {
+                    val result = account.updatePhone(phone)
+                    phoneSaving = false
+                    if (result.isSuccess) {
+                        showPhone = false
+                        submit() // lanjutkan request yang tertunda
+                    } else {
+                        phoneError = result.exceptionOrNull()?.message ?: "Gagal menyimpan nomor"
+                    }
+                }
+            },
+            onDismiss = { if (!phoneSaving) showPhone = false }
+        )
     }
 }
 

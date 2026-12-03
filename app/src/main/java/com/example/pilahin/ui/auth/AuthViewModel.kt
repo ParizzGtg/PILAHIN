@@ -32,7 +32,8 @@ sealed class AuthResult {
 
 private fun Throwable.toAuthResult(): AuthResult = when {
     this is GoogleCancelledException -> AuthResult.Cancelled
-    this is ApiException && code == 404 ->
+    this is ApiException &&
+            (code == 404 || message.orEmpty().contains("belum terdaftar", ignoreCase = true)) ->
         AuthResult.NotRegistered(message ?: "Akun belum terdaftar")
     this is ApiException &&
             (code == 409 || message.orEmpty().contains("sudah terdaftar", ignoreCase = true)) ->

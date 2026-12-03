@@ -68,6 +68,20 @@ fun AppNavigation() {
         goTo(if (session.isAdmin) Routes.ADMIN else Routes.HOME, from)
     }
 
+    /** Popup setelah login berhasil, lalu masuk ke Beranda atau Panel Admin. */
+    fun showWelcome(from: String) {
+        val admin = session.isAdmin
+        alert = AlertData(
+            type = AlertType.SUCCESS,
+            title = "Berhasil masuk",
+            message = if (admin) "Selamat datang, Admin. Panel pengelolaan siap dipakai."
+            else "Selamat datang, ${session.name}! Yuk mulai memilah sampah.",
+            primaryText = if (admin) "Buka panel admin" else "Mulai",
+            onPrimary = { enter(from) },
+            cancelable = false
+        )
+    }
+
     /** Popup setelah daftar berhasil: wajib ke halaman login. */
     fun showRegistered() {
         alert = AlertData(
@@ -119,7 +133,7 @@ fun AppNavigation() {
             when (result) {
                 AuthResult.Success ->
                     if (mode == GoogleMode.REGISTER) showRegistered()
-                    else enter(from)
+                    else showWelcome(from)
                 AuthResult.Cancelled -> Unit // pengguna menutup pemilih akun
                 is AuthResult.NeedGooglePassword -> { googlePassword = result }
                 else -> showFailure(result, from)
@@ -182,7 +196,7 @@ fun AppNavigation() {
                 LoginScreen(
                     onLogin = { identifier, password ->
                         authViewModel.login(identifier, password) { result ->
-                            if (result == AuthResult.Success) enter(Routes.LOGIN)
+                            if (result == AuthResult.Success) showWelcome(Routes.LOGIN)
                             else showFailure(result, Routes.LOGIN)
                         }
                     },
