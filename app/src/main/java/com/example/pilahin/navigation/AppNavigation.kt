@@ -1,5 +1,9 @@
 package com.example.pilahin.navigation
 
+import android.Manifest
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -21,6 +25,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
+import com.example.pilahin.data.PushNotifications
 import com.example.pilahin.data.SessionManager
 import com.example.pilahin.ui.admin.AdminHomeScreen
 import com.example.pilahin.ui.auth.AuthResult
@@ -57,6 +62,19 @@ fun AppNavigation() {
     // Daftar Google akun baru: menunggu pengguna membuat sandi PILAHIN
     var googlePassword by remember { mutableStateOf<AuthResult.NeedGooglePassword?>(null) }
 
+    // Android 13+: minta izin notifikasi. Ditolak pun aplikasi tetap jalan.
+    val notifPermission = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { }
+
+    /** Setelah login: daftarkan HP ini untuk notifikasi (request jemput, pengingat H-2 jam). */
+    fun setupNotifications() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !PushNotifications.hasPermission(context)) {
+            notifPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+        PushNotifications.registerToken(context)
+    }
+
     fun goTo(route: String, from: String) {
         navController.navigate(route) {
             popUpTo(from) { inclusive = true }
@@ -65,6 +83,7 @@ fun AppNavigation() {
 
     /** Masuk ke tampilan sesuai peran: admin atau pengguna biasa. */
     fun enter(from: String) {
+        setupNotifications()
         goTo(if (session.isAdmin) Routes.ADMIN else Routes.HOME, from)
     }
 
@@ -128,6 +147,7 @@ fun AppNavigation() {
     }
 
     fun logout() {
+        PushNotifications.unregisterToken(context, session.token) // sebelum sesi dihapus
         session.logout()
         authViewModel.clearGoogleState()
         navController.navigate(Routes.LOGIN) {
