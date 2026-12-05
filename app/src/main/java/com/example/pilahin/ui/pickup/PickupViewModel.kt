@@ -1,11 +1,17 @@
 package com.example.pilahin.ui.pickup
 
 import android.app.Application
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.Uri
 import android.widget.Toast
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.pilahin.data.ApiClient
 import com.example.pilahin.data.AppNotification
+import com.example.pilahin.data.NasabahInfo
+import com.example.pilahin.data.NasabahRepository
+import com.example.pilahin.data.PengajuanInput
 import com.example.pilahin.data.NotificationRepository
 import com.example.pilahin.data.PickupRepository
 import com.example.pilahin.data.PickupRequest
@@ -13,12 +19,15 @@ import com.example.pilahin.data.PickupStatus
 import com.example.pilahin.data.SessionManager
 import com.example.pilahin.data.WasteCategory
 import com.example.pilahin.data.parsePickups
+import java.io.ByteArrayOutputStream
 import java.util.UUID
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -34,11 +43,21 @@ class PickupViewModel(private val app: Application) : AndroidViewModel(app) {
     private val _notifications = MutableStateFlow(notifRepo.getAll())
     val notifications: StateFlow<List<AppNotification>> = _notifications.asStateFlow()
 
+    // Status nasabah Bank Sampah Pusat (hanya bank sampah unit/sektoral ber-SK yang boleh minta jemput)
+    private val nasabahRepo = NasabahRepository(app)
+    private val _nasabah = MutableStateFlow(nasabahRepo.cached())
+    val nasabah: StateFlow<NasabahInfo> = _nasabah.asStateFlow()
+
+    /** true selama pengajuan nasabah sedang dikirim. */
+    private val _mengirimPengajuan = MutableStateFlow(false)
+    val mengirimPengajuan: StateFlow<Boolean> = _mengirimPengajuan.asStateFlow()
+
     init {
         // Ambil status terbaru dari server secara berkala (admin bisa mengubahnya kapan saja)
         viewModelScope.launch {
             while (true) {
                 fetch()
+                fetchNasabah()
                 delay(POLL_MS)
             }
         }
@@ -54,6 +73,73 @@ class PickupViewModel(private val app: Application) : AndroidViewModel(app) {
         val list = parsePickups(res.body.optJSONArray("pickups"))
         notifyChanges(_requests.value, list)
         updateRequests(list)
+    }
+
+    private suspend fun fetchNasabah() {
+        val before = _nasabah.value
+        nasabahRepo.status().onSuccess { info ->
+            if (before.loaded && !before.bolehJemput && info.bolehJemput) {
+                pushNotification(
+                    "Terdaftar sebagai nasabah Pusat",
+                    "Bank sampah kamu sudah diverifikasi. Sekarang bisa minta dijemput Bank Sampah Pusat."
+                )
+            }
+            _nasabah.value = info
+        }
+    }
+
+    /** Muat ulang status nasabah sekarang (setelah kirim pengajuan / tarik layar). */
+    fun refreshNasabah() {
+        viewModelScope.launch { fetchNasabah() }
+    }
+
+    /** Kirim pengajuan bank sampah + foto SK. onResult(null) = berhasil, onResult("pesan") = gagal. */
+    fun submitPengajuan(input: PengajuanInput, fotoSk: Uri, onResult: (String?) -> Unit) {
+        if (_mengirimPengajuan.value) return
+        _mengirimPengajuan.value = true
+        viewModelScope.launch {
+            val jpeg = withContext(Dispatchers.IO) { runCatching { compressImage(fotoSk) }.getOrNull() }
+            if (jpeg == null) {
+                _mengirimPengajuan.value = false
+                onResult("Foto SK tidak bisa dibaca. Pilih foto lain.")
+                return@launch
+            }
+            val hasil = nasabahRepo.ajukan(input, jpeg)
+            _mengirimPengajuan.value = false
+            hasil
+                .onSuccess {
+                    pushNotification(
+                        "Pengajuan nasabah terkirim",
+                        "Admin Bank Sampah Pusat akan memeriksa SK ${input.namaBankSampah}."
+                    )
+                    fetchNasabah()
+                    onResult(null)
+                }
+                .onFailure { onResult(it.message ?: "Gagal mengirim pengajuan") }
+        }
+    }
+
+    /** Foto SK diperkecil (sisi terpanjang 1600 px) dan dikompres JPEG supaya cepat terkirim. */
+    private fun compressImage(uri: Uri, maxSide: Int = 1600): ByteArray {
+        val resolver = app.contentResolver
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+        var sample = 1
+        while (bounds.outWidth / (sample * 2) >= maxSide || bounds.outHeight / (sample * 2) >= maxSide) {
+            sample *= 2
+        }
+        val decoded = resolver.openInputStream(uri)?.use {
+            BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample })
+        } ?: error("Gambar tidak bisa dibaca")
+        val scale = minOf(1f, maxSide.toFloat() / maxOf(decoded.width, decoded.height))
+        val bitmap = if (scale < 1f) {
+            Bitmap.createScaledBitmap(
+                decoded, (decoded.width * scale).toInt(), (decoded.height * scale).toInt(), true
+            )
+        } else decoded
+        val out = ByteArrayOutputStream()
+        bitmap.compress(Bitmap.CompressFormat.JPEG, 85, out)
+        return out.toByteArray()
     }
 
     /** Buat notifikasi saat admin mengubah status request. */
@@ -77,10 +163,17 @@ class PickupViewModel(private val app: Application) : AndroidViewModel(app) {
                         "Request jemput ${formatDay(r.dayMillis)} ditolak.$alasan"
                     )
                 }
-                PickupStatus.SELESAI -> pushNotification(
-                    "Penjemputan selesai",
-                    "Sampahmu pada ${formatDay(r.dayMillis)} sudah dijemput. Terima kasih!"
+                PickupStatus.DIJEMPUT -> pushNotification(
+                    "Petugas sedang menuju lokasimu",
+                    "Bank Sampah Pusat sedang menjemput sampahmu. Siapkan sampah yang sudah dipilah."
                 )
+                PickupStatus.SELESAI -> {
+                    val berat = r.weightKg?.let { " Berat tercatat ${formatKg(it)} kg." } ?: ""
+                    pushNotification(
+                        "Penjemputan selesai",
+                        "Sampahmu pada ${formatDay(r.dayMillis)} sudah dijemput.$berat Terima kasih!"
+                    )
+                }
                 else -> Unit
             }
         }

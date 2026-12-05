@@ -61,6 +61,7 @@ class AdminViewModel(app: Application) : AndroidViewModel(app) {
         status: PickupStatus,
         time: String,
         note: String,
+        weightKg: String = "",          // berat sampah (kg) saat SELESAI, boleh kosong
         onResult: (String?) -> Unit
     ) {
         viewModelScope.launch {
@@ -73,6 +74,7 @@ class AdminViewModel(app: Application) : AndroidViewModel(app) {
                 .put("status", status.name)
                 .put("pickup_time", time)
                 .put("admin_note", note)
+            if (weightKg.isNotBlank()) body.put("weight_kg", weightKg.trim())
             val res = ApiClient.request("PUT", "/api/admin/pickups/$id", body, token)
             if (res.isSuccess) {
                 load()

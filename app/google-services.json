@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "546530975301",
+    "project_id": "pilahin-ba7f7",
+    "storage_bucket": "pilahin-ba7f7.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:546530975301:android:ee0655c9701de5531dcd2c",
+        "android_client_info": {
+          "package_name": "com.example.pilahin"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBxYdUNCLx5iV5H0B3E8s8bArIbcEG58Zk"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

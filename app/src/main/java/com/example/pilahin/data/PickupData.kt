@@ -7,6 +7,7 @@ import org.json.JSONObject
 enum class PickupStatus(val label: String) {
     MENUNGGU("Menunggu konfirmasi"),
     DITERIMA("Disetujui"),
+    DIJEMPUT("Sedang dijemput"),
     DITOLAK("Ditolak"),
     SELESAI("Selesai"),
     DIBATALKAN("Dibatalkan")
@@ -27,7 +28,9 @@ data class PickupRequest(
     val createdMillis: Long,
     val adminNote: String = "",
     val requesterName: String = "",
-    val requesterPhone: String = ""
+    val requesterPhone: String = "",
+    /** Berat sampah yang dicatat admin saat penjemputan selesai (kg). null = tidak dicatat. */
+    val weightKg: Double? = null
 )
 
 data class AppNotification(
@@ -65,7 +68,8 @@ fun pickupFromJson(o: JSONObject): PickupRequest {
         createdMillis = o.optLong("created"),
         adminNote = o.optString("admin_note"),
         requesterName = o.optString("requester_name"),
-        requesterPhone = o.optString("requester_phone")
+        requesterPhone = o.optString("requester_phone"),
+        weightKg = if (o.isNull("weight_kg")) null else o.optDouble("weight_kg")
     )
 }
 
@@ -84,6 +88,7 @@ fun pickupToJson(r: PickupRequest): JSONObject = JSONObject()
     .put("admin_note", r.adminNote)
     .put("requester_name", r.requesterName)
     .put("requester_phone", r.requesterPhone)
+    .put("weight_kg", r.weightKg)
 
 fun parsePickups(arr: JSONArray?): List<PickupRequest> {
     if (arr == null) return emptyList()

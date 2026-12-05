@@ -94,6 +94,7 @@ private fun dayKey(millis: Long): String = SimpleDateFormat("yyyyMMdd", Locale.U
 private fun statusColors(status: PickupStatus): Pair<Color, Color> = when (status) {
     PickupStatus.MENUNGGU -> Color(0xFFE66A00) to Color(0xFFFFEBD6)
     PickupStatus.DITERIMA -> Color(0xFF2E7D32) to Color(0xFFE4F1D4)
+    PickupStatus.DIJEMPUT -> Color(0xFF6A3DB8) to Color(0xFFEEE7FA)
     PickupStatus.DITOLAK -> Danger to Color(0xFFFFEDEA)
     PickupStatus.SELESAI -> Color(0xFF1E7FD1) to Color(0xFFE1EFFB)
     PickupStatus.DIBATALKAN -> Color(0xFF616161) to Color(0xFFEEEEEE)
@@ -102,10 +103,11 @@ private fun statusColors(status: PickupStatus): Pair<Color, Color> = when (statu
 /** Urutan tampil di filter "Semua": yang perlu ditindak paling atas. */
 private fun PickupStatus.priority(): Int = when (this) {
     PickupStatus.MENUNGGU -> 0
-    PickupStatus.DITERIMA -> 1
-    PickupStatus.SELESAI -> 2
-    PickupStatus.DITOLAK -> 3
-    PickupStatus.DIBATALKAN -> 4
+    PickupStatus.DIJEMPUT -> 1
+    PickupStatus.DITERIMA -> 2
+    PickupStatus.SELESAI -> 3
+    PickupStatus.DITOLAK -> 4
+    PickupStatus.DIBATALKAN -> 5
 }
 
 private fun openMap(context: Context, r: PickupRequest) {
@@ -141,6 +143,7 @@ fun AdminScreen(
     var filter by rememberSaveable { mutableStateOf<String?>(PickupStatus.MENUNGGU.name) }
     var approveTarget by remember { mutableStateOf<PickupRequest?>(null) }
     var rejectTarget by remember { mutableStateOf<PickupRequest?>(null) }
+    var finishTarget by remember { mutableStateOf<PickupRequest?>(null) }
     var showLogout by remember { mutableStateOf(false) }
 
     val shown = items
@@ -150,8 +153,8 @@ fun AdminScreen(
     val todayKey = dayKey(System.currentTimeMillis())
     val jemputHariIni = items.count { it.status == PickupStatus.DITERIMA && dayKey(it.dayMillis) == todayKey }
 
-    fun apply(id: String, status: PickupStatus, time: String, note: String, successMsg: String) {
-        viewModel.update(id, status, time, note) { err ->
+    fun apply(id: String, status: PickupStatus, time: String, note: String, successMsg: String, weightKg: String = "") {
+        viewModel.update(id, status, time, note, weightKg) { err ->
             Toast.makeText(context, err ?: successMsg, Toast.LENGTH_SHORT).show()
         }
     }
@@ -172,6 +175,7 @@ fun AdminScreen(
                 listOf(
                     PickupStatus.MENUNGGU to "Menunggu",
                     PickupStatus.DITERIMA to "Disetujui",
+                    PickupStatus.DIJEMPUT to "Dijemput",
                     PickupStatus.SELESAI to "Selesai"
                 ).forEach { (status, label) ->
                     HeroStat(
@@ -227,6 +231,7 @@ fun AdminScreen(
                 listOf(
                     PickupStatus.MENUNGGU to "Menunggu",
                     PickupStatus.DITERIMA to "Disetujui",
+                    PickupStatus.DIJEMPUT to "Sedang dijemput",
                     PickupStatus.SELESAI to "Selesai",
                     PickupStatus.DITOLAK to "Ditolak",
                     PickupStatus.DIBATALKAN to "Dibatalkan"
@@ -284,9 +289,10 @@ fun AdminScreen(
                         modifier = Modifier.reveal(2 + i.coerceAtMost(6)),
                         onApprove = { approveTarget = request },
                         onReject = { rejectTarget = request },
-                        onFinish = {
-                            apply(request.id, PickupStatus.SELESAI, request.slot, request.adminNote, "Ditandai selesai")
+                        onStart = {
+                            apply(request.id, PickupStatus.DIJEMPUT, request.slot, request.adminNote, "Penjemputan dimulai")
                         },
+                        onFinish = { finishTarget = request },
                         onMap = { openMap(context, request) },
                         onCall = if (request.requesterPhone.isNotBlank()) ({ callPhone(context, request.requesterPhone) }) else null
                     )
@@ -306,6 +312,17 @@ fun AdminScreen(
             onConfirm = { time ->
                 approveTarget = null
                 apply(target.id, PickupStatus.DITERIMA, time, "", "Request disetujui")
+            }
+        )
+    }
+
+    finishTarget?.let { target ->
+        WeightDialog(
+            name = target.requesterName.ifBlank { "pengguna" },
+            onDismiss = { finishTarget = null },
+            onConfirm = { berat ->
+                finishTarget = null
+                apply(target.id, PickupStatus.SELESAI, target.slot, target.adminNote, "Penjemputan selesai", berat)
             }
         )
     }
@@ -345,6 +362,7 @@ private fun AdminCard(
     modifier: Modifier = Modifier,
     onApprove: () -> Unit,
     onReject: () -> Unit,
+    onStart: () -> Unit,
     onFinish: () -> Unit,
     onMap: () -> Unit,
     onCall: (() -> Unit)?
@@ -395,6 +413,12 @@ private fun AdminCard(
                     fontWeight = if (request.slot.isNotBlank()) FontWeight.Bold else FontWeight.Normal,
                     color = if (request.slot.isNotBlank()) GreenPrimary else TextMuted
                 )
+                if (request.status == PickupStatus.SELESAI && request.weightKg != null) {
+                    Text(
+                        "Berat tercatat ${formatBerat(request.weightKg)} kg",
+                        fontSize = 12.sp, fontWeight = FontWeight.Bold, color = GreenDark
+                    )
+                }
             }
             Spacer(Modifier.height(10.dp))
             InfoRow(Icons.Rounded.LocationOn) {
@@ -468,11 +492,26 @@ private fun AdminCard(
                         modifier = Modifier.weight(1f)
                     ) { Text("Ubah jam", fontWeight = FontWeight.SemiBold) }
                     Button(
-                        onClick = onFinish,
+                        onClick = onStart,
                         shape = RoundedCornerShape(50),
                         colors = ButtonDefaults.buttonColors(containerColor = GreenPrimary, contentColor = Color.White),
                         modifier = Modifier.weight(1f)
-                    ) { Text("Tandai selesai", fontWeight = FontWeight.Bold) }
+                    ) { Text("Mulai jemput", fontWeight = FontWeight.Bold) }
+                }
+            }
+
+            // Petugas sedang di jalan: tombol Selesai setelah sampah diangkut
+            PickupStatus.DIJEMPUT -> {
+                Spacer(Modifier.height(14.dp))
+                Button(
+                    onClick = onFinish,
+                    shape = RoundedCornerShape(50),
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF6A3DB8), contentColor = Color.White),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(Icons.Rounded.CheckCircle, null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Selesai", fontWeight = FontWeight.Bold)
                 }
             }
 
@@ -615,6 +654,58 @@ private fun TimeDialog(
     )
 }
 
+private fun formatBerat(kg: Double): String =
+    if (kg % 1.0 == 0.0) kg.toLong().toString()
+    else String.format(idLocale, "%.2f", kg).trimEnd('0').trimEnd(',')
+
+/** Penjemputan selesai: admin boleh mencatat berat sampah (kg) atau mengosongkannya. */
+@Composable
+private fun WeightDialog(
+    name: String,
+    onDismiss: () -> Unit,
+    onConfirm: (String) -> Unit
+) {
+    var berat by remember { mutableStateOf("") }
+    val angka = berat.replace(",", ".").toDoubleOrNull()
+    val valid = berat.isBlank() || (angka != null && angka > 0)
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = Color.White,
+        title = { Text("Penjemputan selesai?", fontWeight = FontWeight.Bold) },
+        text = {
+            Column {
+                Text(
+                    "Sampah dari $name sudah diangkut. Catat beratnya bila sudah ditimbang.",
+                    fontSize = 13.sp, color = TextMuted
+                )
+                Spacer(Modifier.height(12.dp))
+                DialogField(
+                    value = berat,
+                    onValueChange = { v -> berat = v.filter { it.isDigit() || it == ',' || it == '.' }.take(8) },
+                    label = "Berat sampah (kg), boleh kosong",
+                    modifier = Modifier.fillMaxWidth(),
+                    number = true
+                )
+                if (!valid) {
+                    Text(
+                        "Isi angka lebih dari 0, contoh 12,5",
+                        fontSize = 12.sp, color = Danger, modifier = Modifier.padding(top = 6.dp)
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { if (valid) onConfirm(berat.trim()) }) {
+                Text("Selesai", color = GreenPrimary, fontWeight = FontWeight.Bold)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Batal", color = TextMuted) }
+        }
+    )
+}
+
 @Composable
 private fun ReasonDialog(
     onDismiss: () -> Unit,
@@ -691,7 +782,7 @@ private fun DialogField(
         label = { Text(label) },
         singleLine = true,
         keyboardOptions = KeyboardOptions(
-            keyboardType = if (number) KeyboardType.Number else KeyboardType.Text
+            keyboardType = if (number) KeyboardType.Decimal else KeyboardType.Text
         ),
         shape = RoundedCornerShape(14.dp),
         colors = OutlinedTextFieldDefaults.colors(

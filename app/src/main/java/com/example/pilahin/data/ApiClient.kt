@@ -66,6 +66,40 @@ object ApiClient {
         }
     }
 
+    /**
+     * Kirim isian teks + satu file JPEG sekaligus (multipart/form-data),
+     * dipakai untuk pengajuan nasabah (isian + foto SK).
+     */
+    suspend fun uploadForm(
+        path: String,
+        fields: Map<String, String>,
+        fileField: String,
+        fileName: String,
+        jpegBytes: ByteArray,
+        token: String?
+    ): Response {
+        val boundary = "PilahinBoundary${System.currentTimeMillis()}"
+        return send(
+            method = "POST",
+            path = path,
+            token = token,
+            contentType = "multipart/form-data; boundary=$boundary"
+        ) { out ->
+            fields.forEach { (name, value) ->
+                val part = "--$boundary\r\n" +
+                        "Content-Disposition: form-data; name=\"$name\"\r\n\r\n" +
+                        value + "\r\n"
+                out.write(part.toByteArray(Charsets.UTF_8))
+            }
+            val header = "--$boundary\r\n" +
+                    "Content-Disposition: form-data; name=\"$fileField\"; filename=\"$fileName\"\r\n" +
+                    "Content-Type: image/jpeg\r\n\r\n"
+            out.write(header.toByteArray(Charsets.UTF_8))
+            out.write(jpegBytes)
+            out.write("\r\n--$boundary--\r\n".toByteArray(Charsets.UTF_8))
+        }
+    }
+
     private suspend fun send(
         method: String,
         path: String,

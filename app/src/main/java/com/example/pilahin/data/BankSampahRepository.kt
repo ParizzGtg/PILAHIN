@@ -16,8 +16,21 @@ data class BankSampah(
     val phone: String? = null,
     val openingHours: String? = null,
     val distanceKm: Double? = null,
-    val source: String = "openstreetmap"
-)
+    val source: String = "openstreetmap",
+    /** PUSAT / UNIT / SEKTORAL ("" = belum diketahui) */
+    val type: String = ""
+) {
+    val isUnitOrSektoral: Boolean get() = type == "UNIT" || type == "SEKTORAL"
+
+    /** Contoh: "Bank sampah unit". Kosong kalau jenisnya belum diketahui. */
+    val typeLabel: String
+        get() = when (type) {
+            "PUSAT" -> "Bank sampah pusat"
+            "UNIT" -> "Bank sampah unit"
+            "SEKTORAL" -> "Bank sampah sektoral"
+            else -> ""
+        }
+}
 
 /** Jarak garis lurus antara dua titik (km). */
 fun LatLng.distanceKmTo(other: LatLng): Double {
@@ -61,7 +74,8 @@ class ApiBankSampahRepository(
         phone = o.optText("phone"),
         openingHours = o.optText("opening_hours"),
         distanceKm = if (o.isNull("distance_km")) null else o.getDouble("distance_km"),
-        source = o.optString("source", "openstreetmap")
+        source = o.optString("source", "openstreetmap"),
+        type = o.optText("type")?.uppercase() ?: ""
     )
 
     /** optString mengembalikan teks "null" untuk nilai null, jadi dicek dulu. */

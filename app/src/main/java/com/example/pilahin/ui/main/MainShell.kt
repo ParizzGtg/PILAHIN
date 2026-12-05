@@ -63,6 +63,7 @@ import com.example.pilahin.ui.menu.ProfileScreen
 import com.example.pilahin.ui.menu.ProfileViewModel
 import com.example.pilahin.ui.menu.TutorialScreen
 import com.example.pilahin.ui.pickup.NotificationsScreen
+import com.example.pilahin.ui.pickup.PengajuanScreen
 import com.example.pilahin.ui.pickup.PickupFormScreen
 import com.example.pilahin.ui.pickup.PickupScreen
 import com.example.pilahin.ui.pickup.PickupViewModel
@@ -80,6 +81,8 @@ object MainRoutes {
     const val HOME = "home"
     const val PICKUP = "pickup"
     const val PICKUP_FORM = "pickup_form"
+    const val PENGAJUAN = "pengajuan_nasabah"
+    const val MAP_UNIT = "map_unit"           // peta khusus bank sampah unit/sektoral
     const val NOTIFICATIONS = "notifications"
     const val SCAN = "scan"
     const val HISTORY = "history"
@@ -117,7 +120,8 @@ fun MainShell(
         }.timeInMillis
         requests
             .filter {
-                (it.status == PickupStatus.MENUNGGU || it.status == PickupStatus.DITERIMA) &&
+                (it.status == PickupStatus.MENUNGGU || it.status == PickupStatus.DITERIMA ||
+                        it.status == PickupStatus.DIJEMPUT) &&
                         it.dayMillis >= startOfToday
             }
             .minByOrNull { it.dayMillis }
@@ -129,7 +133,7 @@ fun MainShell(
     // Sub-halaman ikut menyalakan tab induknya
     val activeTab = when (route) {
         MainRoutes.GUIDE, MainRoutes.OIL, MainRoutes.MAP, MainRoutes.NOTIFICATIONS -> MainRoutes.HOME
-        MainRoutes.PICKUP_FORM -> MainRoutes.PICKUP
+        MainRoutes.PICKUP_FORM, MainRoutes.PENGAJUAN, MainRoutes.MAP_UNIT -> MainRoutes.PICKUP
         MainRoutes.ABOUT, MainRoutes.EDIT_PROFILE, MainRoutes.TUTORIAL -> MainRoutes.PROFILE
         else -> route
     }
@@ -145,6 +149,8 @@ fun MainShell(
     val hideBottomBar = route == MainRoutes.RESULT ||
             route == MainRoutes.MAP ||
             route == MainRoutes.PICKUP_FORM ||
+            route == MainRoutes.PENGAJUAN ||
+            route == MainRoutes.MAP_UNIT ||
             route == MainRoutes.EDIT_PROFILE
 
     Column(
@@ -185,7 +191,23 @@ fun MainShell(
             composable(MainRoutes.PICKUP) {
                 PickupScreen(
                     viewModel = pickupViewModel,
-                    onNewRequest = { nav.navigate(MainRoutes.PICKUP_FORM) }
+                    onNewRequest = { nav.navigate(MainRoutes.PICKUP_FORM) },
+                    onApply = { nav.navigate(MainRoutes.PENGAJUAN) },
+                    onFindUnit = { nav.navigate(MainRoutes.MAP_UNIT) }
+                )
+            }
+            composable(MainRoutes.PENGAJUAN) {
+                PengajuanScreen(
+                    viewModel = pickupViewModel,
+                    onBack = { nav.popBackStack() },
+                    onSubmitted = { nav.popBackStack() }
+                )
+            }
+            composable(MainRoutes.MAP_UNIT) {
+                FullMapScreen(
+                    viewModel = dashboardViewModel,
+                    onBack = { nav.popBackStack() },
+                    unitOnly = true
                 )
             }
             composable(MainRoutes.PICKUP_FORM) {

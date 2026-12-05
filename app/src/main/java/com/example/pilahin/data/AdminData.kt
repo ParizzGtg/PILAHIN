@@ -15,9 +15,11 @@ data class AdminUser(
     val viaGoogle: Boolean,        // akun terhubung ke Google
     val hasPassword: Boolean,      // punya sandi PILAHIN
     val createdMillis: Long,
-    val totalRequest: Int          // jumlah request jemput milik pengguna ini
+    val totalRequest: Int,         // jumlah request jemput milik pengguna ini
+    val jenisNasabah: String = "BUKAN"   // BUKAN / UNIT (bank sampah unit/sektoral nasabah Pusat)
 ) {
     val isAdmin: Boolean get() = role == "admin"
+    val isNasabah: Boolean get() = jenisNasabah == "UNIT"
 }
 
 /** Isian form tambah / ubah pengguna. password kosong saat ubah = sandi tidak diganti. */
@@ -157,7 +159,8 @@ class AdminRepository(context: Context) {
         viaGoogle = o.optBoolean("via_google", false),
         hasPassword = o.optBoolean("has_password", false),
         createdMillis = o.optLong("created", 0L),
-        totalRequest = o.optInt("total_request", 0)
+        totalRequest = o.optInt("total_request", 0),
+        jenisNasabah = o.optString("jenis_nasabah", "BUKAN").ifBlank { "BUKAN" }
     )
 
     private fun <T> gagal(res: ApiClient.Response): Result<T> =

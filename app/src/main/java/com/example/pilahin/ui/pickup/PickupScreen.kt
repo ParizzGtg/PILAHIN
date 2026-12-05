@@ -1,5 +1,6 @@
 package com.example.pilahin.ui.pickup
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -16,6 +17,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.LocalShipping
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.Schedule
@@ -23,6 +26,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Switch
@@ -44,6 +48,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.pilahin.data.NasabahInfo
 import com.example.pilahin.data.PickupRequest
 import com.example.pilahin.data.PickupStatus
 import com.example.pilahin.ui.common.CategoryChip
@@ -77,12 +82,22 @@ private fun dayNumber(millis: Long): String =
 private fun slotLabel(slot: String): String =
     if (slot.contains("–")) slot else "Pukul $slot"
 
+internal fun formatKg(kg: Double): String =
+    if (kg % 1.0 == 0.0) kg.toLong().toString()
+    else String.format(idLocale, "%.2f", kg).trimEnd('0').trimEnd(',')
+
 private fun isActive(r: PickupRequest) =
+    r.status == PickupStatus.MENUNGGU || r.status == PickupStatus.DITERIMA ||
+            r.status == PickupStatus.DIJEMPUT
+
+/** Request hanya bisa dibatalkan sebelum petugas berangkat. */
+private fun canCancel(r: PickupRequest) =
     r.status == PickupStatus.MENUNGGU || r.status == PickupStatus.DITERIMA
 
 private fun statusColors(status: PickupStatus): Pair<Color, Color> = when (status) {
     PickupStatus.MENUNGGU -> Color(0xFFE66A00) to Color(0xFFFFEBD6)
     PickupStatus.DITERIMA -> Color(0xFF2E7D32) to Color(0xFFE4F1D4)
+    PickupStatus.DIJEMPUT -> Color(0xFF6A3DB8) to Color(0xFFEEE7FA)
     PickupStatus.DITOLAK -> Color(0xFFC62828) to Color(0xFFFFEDEA)
     PickupStatus.SELESAI -> Color(0xFF1E7FD1) to Color(0xFFE1EFFB)
     PickupStatus.DIBATALKAN -> Color(0xFF616161) to Color(0xFFEEEEEE)
@@ -91,9 +106,12 @@ private fun statusColors(status: PickupStatus): Pair<Color, Color> = when (statu
 @Composable
 fun PickupScreen(
     viewModel: PickupViewModel,
-    onNewRequest: () -> Unit
+    onNewRequest: () -> Unit,
+    onApply: () -> Unit,
+    onFindUnit: () -> Unit
 ) {
     val requests by viewModel.requests.collectAsState()
+    val nasabah by viewModel.nasabah.collectAsState()
 
     // Yang aktif di atas (urut tanggal terdekat), sisanya menyusul (terbaru dulu)
     val schedule = requests.sortedWith(
@@ -108,7 +126,9 @@ fun PickupScreen(
 
     ScreenColumn(title = "Jemput Sampah", onBack = null) {
         Reveal(0) {
-            Button(
+            if (!nasabah.bolehJemput) {
+                NonNasabahCard(nasabah = nasabah, onApply = onApply, onFindUnit = onFindUnit)
+            } else Button(
                 onClick = onNewRequest,
                 shape = RoundedCornerShape(50),
                 colors = ButtonDefaults.buttonColors(containerColor = Lime, contentColor = TextDark),
@@ -122,6 +142,8 @@ fun PickupScreen(
             }
         }
 
+        // Bukan nasabah dan belum pernah request: riwayat & pengingat tidak perlu ditampilkan
+        if (nasabah.bolehJemput || schedule.isNotEmpty()) {
         Spacer(Modifier.height(20.dp))
         Text(
             text = "Riwayat jadwal penjemputan",
@@ -153,7 +175,7 @@ fun PickupScreen(
                 ScheduleCard(
                     request = request,
                     modifier = Modifier.reveal(minOf(i + 2, 9)),
-                    onCancel = if (isActive(request)) ({ cancelTarget = request }) else null,
+                    onCancel = if (canCancel(request)) ({ cancelTarget = request }) else null,
                     onDelete = if (!isActive(request)) ({ viewModel.delete(request.id) }) else null
                 )
                 Spacer(Modifier.height(10.dp))
@@ -197,6 +219,7 @@ fun PickupScreen(
             }
         }
 
+        }
         Spacer(Modifier.height(20.dp))
     }
 
@@ -270,6 +293,18 @@ private fun ScheduleCard(
                 } else if (request.status == PickupStatus.MENUNGGU) {
                     Text("Jam ditentukan admin setelah disetujui", fontSize = 11.sp, color = TextMuted)
                 }
+                if (request.status == PickupStatus.DIJEMPUT) {
+                    Text(
+                        "Petugas sedang dalam perjalanan",
+                        fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color(0xFF6A3DB8)
+                    )
+                }
+                if (request.status == PickupStatus.SELESAI && request.weightKg != null) {
+                    Text(
+                        "Berat tercatat ${formatKg(request.weightKg)} kg",
+                        fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = GreenDark
+                    )
+                }
             }
             if (onDelete != null) {
                 Box(
@@ -337,5 +372,105 @@ private fun ScheduleCard(
                 Text("Batalkan request", color = Color(0xFFC62828), fontWeight = FontWeight.SemiBold)
             }
         }
+    }
+}
+
+/**
+ * Untuk akun yang bukan nasabah Bank Sampah Pusat (sebagian besar warga).
+ * Syarat dari mitra: yang boleh minta dijemput hanya bank sampah unit/sektoral
+ * yang punya SK pembentukan pengurus dari kelurahan.
+ */
+@Composable
+private fun NonNasabahCard(
+    nasabah: NasabahInfo,
+    onApply: () -> Unit,
+    onFindUnit: () -> Unit
+) {
+    InfoCard {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                modifier = Modifier.size(40.dp).clip(CircleShape).background(Color(0xFFEAF6DD)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Icons.Rounded.Info, null, tint = GreenPrimary, modifier = Modifier.size(22.dp))
+            }
+            Spacer(Modifier.width(10.dp))
+            Text(
+                "Penjemputan khusus nasabah Bank Sampah Pusat",
+                fontSize = 15.sp, fontWeight = FontWeight.Bold, color = TextDark, lineHeight = 20.sp
+            )
+        }
+        Spacer(Modifier.height(10.dp))
+        Text(
+            "Yang bisa minta dijemput hanya bank sampah unit atau sektoral yang punya SK pembentukan " +
+                    "pengurus dari kelurahan dan sudah terdaftar di Bank Sampah Pusat.\n\n" +
+                    "Untuk warga, setor sampahmu ke bank sampah unit/sektoral terdekat. " +
+                    "Mereka yang akan meneruskannya ke Bank Sampah Pusat.",
+            fontSize = 13.sp, color = TextMuted, lineHeight = 19.sp
+        )
+        Spacer(Modifier.height(14.dp))
+        Button(
+            onClick = onFindUnit,
+            shape = RoundedCornerShape(50),
+            colors = ButtonDefaults.buttonColors(containerColor = Lime, contentColor = TextDark),
+            modifier = Modifier.fillMaxWidth().height(50.dp)
+        ) {
+            Icon(Icons.Rounded.Search, null, modifier = Modifier.size(20.dp))
+            Spacer(Modifier.width(8.dp))
+            Text("Cari bank sampah unit/sektoral", fontWeight = FontWeight.Bold)
+        }
+
+        Spacer(Modifier.height(16.dp))
+        val pengajuan = nasabah.pengajuan
+        when {
+            pengajuan != null && pengajuan.status == "MENUNGGU" -> StatusBox(
+                title = "Pengajuan sedang diperiksa",
+                message = "${pengajuan.namaBankSampah} sedang diperiksa admin Bank Sampah Pusat. " +
+                        "Kamu akan diberi tahu setelah SK-nya diverifikasi.",
+                fg = Color(0xFFE66A00), bg = Color(0xFFFFEBD6)
+            )
+            pengajuan != null && pengajuan.status == "DITOLAK" -> {
+                StatusBox(
+                    title = "Pengajuan ditolak",
+                    message = pengajuan.catatanAdmin.ifBlank { "Hubungi Bank Sampah Pusat untuk informasi lebih lanjut." },
+                    fg = Color(0xFFC62828), bg = Color(0xFFFFEDEA)
+                )
+                Spacer(Modifier.height(8.dp))
+                ApplyButton("Ajukan ulang", onApply)
+            }
+            else -> {
+                Text("Pengelola bank sampah unit/sektoral?", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = TextDark)
+                Text(
+                    "Daftarkan bank sampahmu dengan melampirkan foto SK dari kelurahan.",
+                    fontSize = 12.sp, color = TextMuted
+                )
+                Spacer(Modifier.height(8.dp))
+                ApplyButton("Ajukan bank sampah saya", onApply)
+            }
+        }
+    }
+}
+
+@Composable
+private fun ApplyButton(label: String, onClick: () -> Unit) {
+    OutlinedButton(
+        onClick = onClick,
+        shape = RoundedCornerShape(50),
+        border = BorderStroke(1.dp, GreenPrimary),
+        modifier = Modifier.fillMaxWidth()
+    ) { Text(label, color = GreenDark, fontWeight = FontWeight.Bold) }
+}
+
+@Composable
+private fun StatusBox(title: String, message: String, fg: Color, bg: Color) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(bg)
+            .padding(12.dp)
+    ) {
+        Text(title, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = fg)
+        Text(message, fontSize = 12.sp, color = TextDark, lineHeight = 17.sp)
     }
 }

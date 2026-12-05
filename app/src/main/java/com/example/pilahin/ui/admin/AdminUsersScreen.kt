@@ -6,6 +6,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -82,6 +83,8 @@ private val UsrDanger = Color(0xFFC62828)
 private val UsrDangerBg = Color(0xFFFDECEA)
 private val GoogleBlue = Color(0xFF1A73E8)
 private val GoogleBg = Color(0xFFE8F0FE)
+private val NasabahFg = Color(0xFF6A3DB8)
+private val NasabahBg = Color(0xFFEEE7FA)
 private val tanggalFormat = SimpleDateFormat("d MMM yyyy", Locale("id", "ID"))
 
 /** Halaman Pengguna untuk admin: lihat semua akun, tambah, ubah, hapus. */
@@ -95,6 +98,7 @@ fun AdminUsersScreen(viewModel: AdminUsersViewModel = viewModel()) {
     var formBaru by remember { mutableStateOf(false) }
     var ubahTarget by remember { mutableStateOf<AdminUser?>(null) }
     var hapusTarget by remember { mutableStateOf<AdminUser?>(null) }
+    var nasabahTarget by remember { mutableStateOf<AdminUser?>(null) }
 
     val q = cari.trim().lowercase()
     val tampil = state.users
@@ -102,6 +106,7 @@ fun AdminUsersScreen(viewModel: AdminUsersViewModel = viewModel()) {
             when (filter) {
                 "GOOGLE" -> it.viaGoogle
                 "REQUEST" -> it.totalRequest > 0
+                "NASABAH" -> it.isNasabah
                 else -> true
             }
         }
@@ -154,6 +159,9 @@ fun AdminUsersScreen(viewModel: AdminUsersViewModel = viewModel()) {
 
         Spacer(Modifier.height(14.dp))
 
+        // ===== Pengajuan nasabah Bank Sampah Pusat (bank sampah unit/sektoral ber-SK) =====
+        AdminPengajuanSection(onChanged = { viewModel.muat(diam = true) })
+
         // ===== Pencarian =====
         OutlinedTextField(
             value = cari,
@@ -182,6 +190,10 @@ fun AdminUsersScreen(viewModel: AdminUsersViewModel = viewModel()) {
                 "Pernah request", state.users.count { it.totalRequest > 0 },
                 filter == "REQUEST", GreenPrimary, ChipBg
             ) { filter = "REQUEST" }
+            AdminFilterChip(
+                "Nasabah Pusat", state.users.count { it.isNasabah },
+                filter == "NASABAH", NasabahFg, NasabahBg
+            ) { filter = "NASABAH" }
         }
 
         Spacer(Modifier.height(14.dp))
@@ -214,6 +226,7 @@ fun AdminUsersScreen(viewModel: AdminUsersViewModel = viewModel()) {
                     user = user,
                     onEdit = { ubahTarget = user },
                     onDelete = { hapusTarget = user },
+                    onToggleNasabah = { nasabahTarget = user },
                     modifier = Modifier.reveal(3 + minOf(i, 6))
                 )
                 Spacer(Modifier.height(10.dp))
@@ -243,6 +256,48 @@ fun AdminUsersScreen(viewModel: AdminUsersViewModel = viewModel()) {
                         Toast.makeText(context, err, Toast.LENGTH_LONG).show()
                     }
                 }
+            }
+        )
+    }
+
+    // ===== Tetapkan / cabut status nasabah Pusat =====
+    nasabahTarget?.let { user ->
+        val jadikan = !user.isNasabah
+        AlertDialog(
+            onDismissRequest = { nasabahTarget = null },
+            containerColor = Color.White,
+            title = {
+                Text(
+                    if (jadikan) "Jadikan nasabah Pusat?" else "Cabut status nasabah?",
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Text(
+                    if (jadikan) "${user.fullName} akan bisa minta dijemput Bank Sampah Pusat. " +
+                            "Pastikan bank sampahnya punya SK pembentukan pengurus dari kelurahan."
+                    else "${user.fullName} tidak bisa lagi membuat request jemput.",
+                    color = TextMuted
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    viewModel.ubahNasabah(user.id, if (jadikan) "UNIT" else "BUKAN") { err ->
+                        Toast.makeText(
+                            context, err ?: if (jadikan) "Ditetapkan sebagai nasabah Pusat" else "Status nasabah dicabut",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                    nasabahTarget = null
+                }) {
+                    Text(
+                        if (jadikan) "Jadikan nasabah" else "Cabut",
+                        color = if (jadikan) GreenPrimary else UsrDanger, fontWeight = FontWeight.Bold
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { nasabahTarget = null }) { Text("Batal", color = TextMuted) }
             }
         )
     }
@@ -280,6 +335,7 @@ private fun UserCard(
     user: AdminUser,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
+    onToggleNasabah: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     InfoCard(modifier = modifier) {
@@ -326,6 +382,17 @@ private fun UserCard(
             if (user.hasPassword) StatusPill("Punya sandi", GreenPrimary, ChipBg)
             else StatusPill("Tanpa sandi", UsrDanger, UsrDangerBg)
             StatusPill("${user.totalRequest} request", TextMuted, Color(0xFFEFF1EC))
+            if (user.isNasabah) StatusPill("Nasabah Pusat", NasabahFg, NasabahBg)
+        }
+        if (!user.isAdmin) {
+            TextButton(onClick = onToggleNasabah, contentPadding = PaddingValues(horizontal = 4.dp)) {
+                Text(
+                    if (user.isNasabah) "Cabut status nasabah Pusat" else "Jadikan nasabah Pusat (bank sampah ber-SK)",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (user.isNasabah) UsrDanger else NasabahFg
+                )
+            }
         }
     }
 }

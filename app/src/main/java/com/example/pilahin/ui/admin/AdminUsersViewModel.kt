@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.example.pilahin.data.AdminRepository
 import com.example.pilahin.data.AdminUser
 import com.example.pilahin.data.AdminUserInput
+import com.example.pilahin.data.NasabahRepository
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -25,6 +26,7 @@ data class AdminUsersState(
 class AdminUsersViewModel(app: Application) : AndroidViewModel(app) {
 
     private val repo = AdminRepository(app)
+    private val nasabahRepo = NasabahRepository(app)
 
     private val _state = MutableStateFlow(AdminUsersState())
     val state: StateFlow<AdminUsersState> = _state.asStateFlow()
@@ -67,6 +69,23 @@ class AdminUsersViewModel(app: Application) : AndroidViewModel(app) {
                     onResult(null)
                 }
                 .onFailure { onResult(it.message ?: "Gagal menyimpan") }
+        }
+    }
+
+    /** Tetapkan / cabut status nasabah Pusat secara manual (jenis = "UNIT" atau "BUKAN"). */
+    fun ubahNasabah(id: Long, jenis: String, onResult: (String?) -> Unit) {
+        viewModelScope.launch {
+            _state.update { it.copy(saving = true) }
+            val hasil = nasabahRepo.ubahJenis(id, jenis)
+            _state.update { it.copy(saving = false) }
+            hasil
+                .onSuccess {
+                    _state.update { s ->
+                        s.copy(users = s.users.map { if (it.id == id) it.copy(jenisNasabah = jenis) else it })
+                    }
+                    onResult(null)
+                }
+                .onFailure { onResult(it.message ?: "Gagal mengubah status nasabah") }
         }
     }
 

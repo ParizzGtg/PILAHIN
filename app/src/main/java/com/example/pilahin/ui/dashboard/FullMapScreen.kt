@@ -100,7 +100,9 @@ private fun formatDistance(meters: Float): String =
 @Composable
 fun FullMapScreen(
     viewModel: DashboardViewModel,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    /** true = hanya bank sampah unit/sektoral (untuk warga yang bukan nasabah Pusat) */
+    unitOnly: Boolean = false
 ) {
     val state by viewModel.uiState.collectAsState()
     val user = state.userLocation
@@ -147,8 +149,9 @@ fun FullMapScreen(
         }
     }
 
-    val sortedBanks = remember(state.banks, user) {
+    val sortedBanks = remember(state.banks, user, unitOnly) {
         state.banks
+            .filter { !unitOnly || it.isUnitOrSektoral }
             .map { it to distanceMeters(user, it.location) }
             .sortedBy { it.second }
     }
@@ -178,7 +181,7 @@ fun FullMapScreen(
                 )
 
                 val bankIcon = pilahinPinDrawable(map.context, 36f)
-                state.banks.forEach { bank ->
+                state.banks.filter { !unitOnly || it.isUnitOrSektoral }.forEach { bank ->
                     map.overlays.add(
                         Marker(map).apply {
                             position = GeoPoint(bank.location.latitude, bank.location.longitude)
@@ -264,7 +267,9 @@ fun FullMapScreen(
             // Sedang mencari, atau tidak ada bank sampah / gagal dimuat
             BankStatusCard(
                 loading = state.banksLoading,
-                message = state.bankMessage,
+                message = if (unitOnly && state.banks.isNotEmpty())
+                    "Belum ada bank sampah unit/sektoral di sekitar Anda"
+                else state.bankMessage,
                 onRetry = { viewModel.retryBanks() },
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
@@ -352,10 +357,11 @@ private fun BankCard(
                         overflow = TextOverflow.Ellipsis
                     )
                 }
-                // Sumber data (wajib dicantumkan untuk data OpenStreetMap)
+                // Jenis bank sampah + sumber data (wajib dicantumkan untuk data OpenStreetMap)
+                val sumber = if (bank.source == "openstreetmap") "Sumber: © OpenStreetMap contributors"
+                else "Sumber: tim PILAHIN"
                 Text(
-                    if (bank.source == "openstreetmap") "Sumber: © OpenStreetMap contributors"
-                    else "Sumber: tim PILAHIN",
+                    if (bank.typeLabel.isNotBlank()) "${bank.typeLabel} · $sumber" else sumber,
                     fontSize = 10.sp,
                     color = GreenPrimary,
                     maxLines = 1
